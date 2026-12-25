@@ -1,10 +1,5 @@
 name: Build unsigned IPA (Sideloadly)
 
-# Builds the Flutter terminal UI + UTM/QEMU ios-tci (TCG interpreter,
-# no JIT, no private entitlements) sysroot on a macOS runner and
-# packages an unsigned IPA. Sign/install with Sideloadly + free Apple ID.
-# Pin actions to SHAs before first use (see docs/INTEGRATION.md).
-
 on:
   workflow_dispatch:
   push:
@@ -12,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -29,10 +24,6 @@ jobs:
         run: |
           git clone https://github.com/utmapp/UTM.git utm
           cd utm && git checkout 3d4b8d8c
-          # TODO(hardening): verify tarball checksums in
-          # scripts/build_dependencies.sh before running it;
-          # upstream downloads some deps over plain HTTP with no
-          # checksum verification (see audit-utm.md).
 
       - name: Build QEMU sysroot (ios-tci, TCG without JIT)
         run: |
@@ -47,9 +38,6 @@ jobs:
 
       - name: Fetch Ubuntu VM bundle
         run: |
-          # Ubuntu.utm (config.plist + disk + seed.iso) is produced by
-          # vm/prepare-vm.sh and attached as a release asset / LFS file;
-          # place it in ios/Runner/Resources before building.
           mkdir -p ios/Runner/Resources
           test -d ios/Runner/Resources/Ubuntu.utm || \
             echo "::warning::Ubuntu.utm missing — app will build but VM will not boot"
@@ -57,6 +45,14 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+
+      - name: Generate iOS project scaffolding
+        run: |
+          cp lib/main.dart /tmp/main.dart.bak
+          cp ios/Runner/QemuBridge.swift /tmp/QemuBridge.swift.bak
+          flutter create --platforms=ios --project-name termux_ubuntu --org com.ahmed .
+          cp /tmp/main.dart.bak lib/main.dart
+          cp /tmp/QemuBridge.swift.bak ios/Runner/QemuBridge.swift
 
       - name: Build iOS app (unsigned)
         run: |
