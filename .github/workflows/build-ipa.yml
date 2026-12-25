@@ -18,7 +18,8 @@ jobs:
           echo "/opt/homebrew/opt/gettext/bin:/opt/homebrew/opt/glib-utils/bin" >> $GITHUB_PATH
           brew uninstall cmake || true
           brew install bison pkg-config gettext glib-utils libgpg-error nasm make meson cmake
-          brew install llvm spirv-llvm-translator libxcb libxrandr
+          brew install llvm spirv-llvm-translator spirv-tools glslang libxcb libxrandr
+          rm -f /usr/local/lib/pkgconfig/*.pc || true
           pip3 install --break-system-packages --user six pyparsing pyyaml setuptools distlib mako
           gem install --user-install xcpretty
 
@@ -27,10 +28,25 @@ jobs:
           git clone https://github.com/utmapp/UTM.git utm
           cd utm && git checkout 3d4b8d8c
 
+      - name: Restore QEMU sysroot cache
+        id: cache-sysroot
+        uses: actions/cache/restore@v4
+        with:
+          path: utm/sysroot-ios-tci-arm64
+          key: ios-tci-arm64-utm-3d4b8d8c-v1
+
       - name: Build QEMU sysroot (ios-tci, TCG without JIT)
+        if: steps.cache-sysroot.outputs.cache-hit != 'true'
         run: |
           cd utm
           scripts/build_dependencies.sh -p ios-tci -a arm64
+
+      - name: Save QEMU sysroot cache
+        if: steps.cache-sysroot.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: utm/sysroot-ios-tci-arm64
+          key: ios-tci-arm64-utm-3d4b8d8c-v1
 
       - name: Copy QEMU frameworks into Flutter app
         run: |
