@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -33,7 +33,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: utm/sysroot-ios-tci-arm64
-          key: ios-tci-arm64-utm-3d4b8d8c-v1
+          key: ios-tci-arm64-utm-3d4b8d8c-v2
 
       - name: Build QEMU sysroot (ios-tci, TCG without JIT)
         if: steps.cache-sysroot.outputs.cache-hit != 'true'
@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: utm/sysroot-ios-tci-arm64
-          key: ios-tci-arm64-utm-3d4b8d8c-v1
+          key: ios-tci-arm64-utm-3d4b8d8c-v2
 
       - name: Copy QEMU frameworks into Flutter app
         run: |
