@@ -1,0 +1,76 @@
+name: Build unsigned IPA (Sideloadly)
+
+# Builds the Flutter terminal UI + UTM/QEMU ios-tci (TCG interpreter,
+# no JIT, no private entitlements) sysroot on a macOS runner and
+# packages an unsigned IPA. Sign/install with Sideloadly + free Apple ID.
+# Pin actions to SHAs before first use (see docs/INTEGRATION.md).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host tools
+        run: |
+          brew install llvm meson cmake gettext glib-utils bison nasm \
+            spirv-llvm-translator libxcb libxrandr libgpg-error
+          pip3 install --break-system-packages six pyparsing pyyaml \
+            setuptools distlib mako
+          gem install xcpretty
+
+      - name: Clone UTM (pinned)
+        run: |
+          git clone https://github.com/utmapp/UTM.git utm
+          cd utm && git checkout 3d4b8d8c
+          # TODO(hardening): verify tarball checksums in
+          # scripts/build_dependencies.sh before running it;
+          # upstream downloads some deps over plain HTTP with no
+          # checksum verification (see audit-utm.md).
+
+      - name: Build QEMU sysroot (ios-tci, TCG without JIT)
+        run: |
+          cd utm
+          scripts/build_dependencies.sh -p ios-tci -a arm64
+
+      - name: Copy QEMU frameworks into Flutter app
+        run: |
+          mkdir -p ios/Frameworks
+          cp -R utm/sysroot-ios-tci-arm64/lib/*.framework ios/Frameworks/ || true
+          ls ios/Frameworks
+
+      - name: Fetch Ubuntu VM bundle
+        run: |
+          # Ubuntu.utm (config.plist + disk + seed.iso) is produced by
+          # vm/prepare-vm.sh and attached as a release asset / LFS file;
+          # place it in ios/Runner/Resources before building.
+          mkdir -p ios/Runner/Resources
+          test -d ios/Runner/Resources/Ubuntu.utm || \
+            echo "::warning::Ubuntu.utm missing — app will build but VM will not boot"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Build iOS app (unsigned)
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry TermuxUbuntu.ipa Payload
+          ls -lh TermuxUbuntu.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TermuxUbuntu-ipa
+          path: TermuxUbuntu.ipa
