@@ -1,0 +1,17 @@
+name: termux_ubuntu
+description: Termux-style terminal running a real Ubuntu 24.04 ARM64 VM (QEMU TCG, no JIT) locally on iPhone. No subscription, ads, tracking, or cloud backend.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  xterm: ^4.0.0
+  shared_preferences: ^2.2.3
+  path_provider: ^2.1.3
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,70 @@
+#cloud-config
+# Ubuntu 24.04 ARM64 guest for iPhone (QEMU/UTM), prepared for Ahmed.
+# First boot needs network once to install the tool set; after that the
+# disk image is fully offline-capable (apt cache is kept).
+hostname: ubuntu-iphone
+manage_etc_hosts: true
+users:
+  - name: ahmed
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    lock_passwd: false
+# Root login on the local console/serial with password "ubuntu".
+# Change it immediately: passwd root
+chpasswd:
+  list: |
+    root:ubuntu
+    ahmed:ubuntu
+  expire: false
+ssh_pwauth: true
+disable_root: false
+package_update: true
+package_upgrade: false
+packages:
+  - build-essential
+  - gcc
+  - g++
+  - make
+  - cmake
+  - python3
+  - python3-pip
+  - python3-venv
+  - git
+  - nodejs
+  - npm
+  - ruby-full
+  - perl
+  - nmap
+  - curl
+  - wget
+  - vim
+  - nano
+  - htop
+  - tmux
+  - openssh-server
+  - ca-certificates
+  - gnupg
+  - unzip
+  - zip
+  - jq
+  - ripgrep
+  - fd-find
+  - net-tools
+  - iputils-ping
+  - dnsutils
+  - iproute2
+  - sqlite3
+  - lua5.4
+runcmd:
+  - systemctl enable ssh
+  - sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
+  - sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication yes/' /etc/ssh/sshd_config
+  - systemctl restart ssh || true
+  - "echo 'Ubuntu 24.04 ARM64 on iPhone - root password: ubuntu (change it)' > /etc/motd"
+  # Keep downloaded .debs so apt works offline for these packages later.
+  - apt-get clean || true
+growpart:
+  mode: auto
+  devices: ['/']
+resize_rootfs: true
