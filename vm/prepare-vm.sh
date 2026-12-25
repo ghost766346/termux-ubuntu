@@ -34,7 +34,7 @@ UTM VM settings (create a new VM, or bundle as Ubuntu.utm):
   Serial: built-in terminal
 
 First boot needs internet once (cloud-init installs the tool set).
-Login: root / ubuntu  or  ahmed / ubuntu  -- change passwords immediately.
+Login: root / ubuntu  or  admin / ubuntu  -- change passwords immediately.
 After first boot the guest works offline; apt uses its cache for
 already-downloaded packages and needs network for new ones.
 EOF

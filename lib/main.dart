@@ -228,7 +228,7 @@ class _TerminalPageState extends State<TerminalPage> {
                   const SizedBox(height: 8),
                   const Text('Ubuntu 24.04 ARM64 — local VM',
                       style: TextStyle(color: Colors.white)),
-                  const Text('root / ahmed · password: ubuntu (change it)',
+                  const Text('root / admin · password: ubuntu (change it)',
                       style: TextStyle(color: Colors.white70, fontSize: 12)),
                 ],
               ),

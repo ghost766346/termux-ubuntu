@@ -5,7 +5,7 @@
 hostname: ubuntu-iphone
 manage_etc_hosts: true
 users:
-  - name: ahmed
+  - name: admin
     groups: [sudo]
     shell: /bin/bash
     sudo: ALL=(ALL) NOPASSWD:ALL
@@ -15,7 +15,7 @@ users:
 chpasswd:
   list: |
     root:ubuntu
-    ahmed:ubuntu
+    admin:ubuntu
   expire: false
 ssh_pwauth: true
 disable_root: false

@@ -14,6 +14,6 @@ on iPhone. No jailbreak, VPS, subscription, ads, or tracking.
 - `docs/` — binary analysis, iOS research, UTM audit, VM boot test,
   integration notes
 
-Guest login: `root` / `ahmed`, password `ubuntu` — change immediately.
+Guest login: `root` / `admin`, password `ubuntu` — change immediately.
 Free-Apple-ID signing expires every 7 days; re-sign with the same
 bundle ID to keep the persistent Ubuntu disk.
