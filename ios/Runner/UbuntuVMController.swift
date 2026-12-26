@@ -403,7 +403,7 @@ private final class PipeInterface: NSObject, QEMUInterface {
             }
         }
 
-        func writeData(_ data: Data) {
+        func write(_ data: Data) {
             writePipe.write(data)
         }
     }
