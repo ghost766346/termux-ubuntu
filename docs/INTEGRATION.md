@@ -94,3 +94,17 @@ Not on iOS. Inside the Ubuntu guest Docker can run in principle
 (real kernel), but TCG-interpreter speed + storage + no background
 execution make it impractical; not preinstalled. For containers,
 use the guest's apt tools directly.
+
+## Status 2026-12-26 (token pipeline)
+
+- Ahmed connected a fine-grained GitHub token via Secure Vault (`custom.github-token`, bearer, api.github.com + uploads.github.com). Helper: `~/workspace/custom-connectors/custom.github-token/bin/github_token.py`.
+- Verified: repo read 200 (public, push/admin), contents API writes, release creation, release asset uploads, Actions runs/jobs reads.
+- `vm/Ubuntu.utm/config.plist` (commit 262854c) and `vm/ubuntu.qcow2.sha256` (commit 0e026aa) are on main. Runs #9 and #10 (old workflow) succeeded.
+- Release `vm-disk-v1` (id 498516824) exists. The 1.43 GB disk could not upload as one asset (connection cut at ~423 s / ~1.05 GB twice), so it is uploaded as six 256 MB parts `ubuntu.qcow2.part-00`..`part-05` (sizes 268435456 x5 + 92667904 = 1434845184). The workflow reassembles the parts and SHA-256-verifies against `vm/ubuntu.qcow2.sha256`.
+- BLOCKER: committing `.github/workflows/build-ipa.yml` with the token returned 403 "Resource not accessible by personal access token" — the token lacks the Workflows repository permission. Fix: Ahmed adds Workflows (read/write) to the token, or the signed-in cloud browser commits the workflow file (local copy at `repo/.github/workflows/build-ipa.yml`, also `~/workspace/your_files/termux-ubuntu/build-ipa.yml`, message "Wire QEMU VM into IPA build"). That commit triggers the first full QEMU+disk IPA build; sysroot cache key `ios-tci-arm64-utm-3d4b8d8c-v2` should hit.
+
+## Status 2026-12-26 (runs #11-#13)
+
+- Workflow committed via signed-in browser (commit 8e78bdc). Run #11 failed at "Patch Xcode project": Flutter 3.50.4's UIScene template registers plugins via `GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)` in `didInitializeImplicitFlutterEngine`, not `register(with: self)`. `ios/ci_patch.rb` now tries both anchors (plus a generic registry-expression fallback) and dumps AppDelegate.swift on failure (commit 3aed67b).
+- Run #12: patch step succeeded (60 frameworks embedded), disk assembly SHA-verified; build failed on Swift errors — QEMULauncher/QEMUInterface/QEMUPort/QEMULogging live in the `QEMUKitInternal` module (now imported), plus `context!`, ambiguous `atexit_b`, `strdup` pointer types, and `Port.write` -> `writeData` fixes (commit 90b32bb).
+- Run #13 was cancelled while queued (macos-26 capacity) before any step ran; the token also lacks Actions write (rerun API 403), so a docs push retriggers the build.
