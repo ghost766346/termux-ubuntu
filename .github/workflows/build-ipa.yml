@@ -1,9 +1,28 @@
 name: Build unsigned IPA (Sideloadly)
 
+# Builds the Flutter terminal UI + UTM/QEMU ios-tci (TCG interpreter,
+# no JIT, no private entitlements) and packages an unsigned IPA with
+# the QEMU frameworks embedded, QEMUKit linked, and the Ubuntu.utm VM
+# bundle (config.plist + pre-baked Ubuntu 24.04 ARM64 disk) inside.
+# Sign/install with Sideloadly + free Apple ID (7-day refresh, keep
+# the same bundle ID so the Documents disk persists).
+#
+# The VM disk is hosted as a single GitHub release asset (tag
+# vm-disk-v1): ubuntu.qcow2 (1,434,845,184 bytes, qemu-img convert -c
+# zlib-compressed qcow2; under GitHub's 2GB asset limit, no
+# splitting). Keeping the disk compressed inside the IPA keeps the
+# installed app + Documents copy at ~1.4GB each instead of ~4.2GB.
+# CI downloads it, SHA-256-verifies against vm/ubuntu.qcow2.sha256,
+# and places it at ios/Runner/Ubuntu.utm/Data/ubuntu.qcow2.
+
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
+env:
+  DISK_RELEASE_TAG: vm-disk-v1
+  DISK_ASSET_BASE: https://github.com/ghost766346/termux-ubuntu/releases/download/vm-disk-v1
 
 jobs:
   build:
@@ -21,12 +40,16 @@ jobs:
           brew install llvm spirv-llvm-translator spirv-tools glslang libxcb libxrandr
           rm -f /usr/local/lib/pkgconfig/*.pc || true
           pip3 install --break-system-packages --user six pyparsing pyyaml setuptools distlib mako
-          gem install --user-install xcpretty
+          gem install --user-install xcpretty xcodeproj
 
       - name: Clone UTM (pinned)
         run: |
           git clone https://github.com/utmapp/UTM.git utm
           cd utm && git checkout 3d4b8d8c
+          # TODO(hardening): verify tarball checksums in
+          # scripts/build_dependencies.sh before running it;
+          # upstream downloads some deps over plain HTTP with no
+          # checksum verification (see docs/INTEGRATION.md).
 
       - name: Restore QEMU sysroot cache
         id: cache-sysroot
@@ -48,18 +71,6 @@ jobs:
           path: utm/sysroot-ios-tci-arm64
           key: ios-tci-arm64-utm-3d4b8d8c-v2
 
-      - name: Copy QEMU frameworks into Flutter app
-        run: |
-          mkdir -p ios/Frameworks
-          cp -R utm/sysroot-ios-tci-arm64/lib/*.framework ios/Frameworks/ || true
-          ls ios/Frameworks
-
-      - name: Fetch Ubuntu VM bundle
-        run: |
-          mkdir -p ios/Runner/Resources
-          test -d ios/Runner/Resources/Ubuntu.utm || \
-            echo "::warning::Ubuntu.utm missing — app will build but VM will not boot"
-
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -68,9 +79,52 @@ jobs:
         run: |
           cp lib/main.dart /tmp/main.dart.bak
           cp ios/Runner/QemuBridge.swift /tmp/QemuBridge.swift.bak
+          cp ios/Runner/UbuntuVMController.swift /tmp/UbuntuVMController.swift.bak
+          cp ios/ci_patch.rb /tmp/ci_patch.rb.bak
           flutter create --platforms=ios --project-name termux_ubuntu --org com.ahmed .
           cp /tmp/main.dart.bak lib/main.dart
           cp /tmp/QemuBridge.swift.bak ios/Runner/QemuBridge.swift
+          cp /tmp/UbuntuVMController.swift.bak ios/Runner/UbuntuVMController.swift
+          cp /tmp/ci_patch.rb.bak ios/ci_patch.rb
+
+      - name: Stage QEMU frameworks and resources
+        run: |
+          # Frameworks land in sysroot-*/Frameworks (not lib/).
+          mkdir -p ios/Frameworks
+          cp -R utm/sysroot-ios-tci-arm64/Frameworks/*.framework ios/Frameworks/
+          # Keep only the aarch64 QEMU target; keep every dependency
+          # framework (dyld resolves the full closure at dlopen).
+          for fw in ios/Frameworks/qemu-*-softmmu.framework ios/Frameworks/qemu-img.framework; do
+            [ "$(basename "$fw")" = "qemu-aarch64-softmmu.framework" ] || rm -rf "$fw"
+          done
+          test -d ios/Frameworks/qemu-aarch64-softmmu.framework
+          test -d ios/Frameworks/glib-2.0.0.framework
+          ls ios/Frameworks | wc -l
+          du -sh ios/Frameworks
+          # QEMU data files (edk2 firmware etc.) as bundle folder `qemu`.
+          rm -rf ios/Runner/qemu
+          cp -R utm/sysroot-ios-tci-arm64/share/qemu ios/Runner/qemu
+          test -f ios/Runner/qemu/edk2-aarch64-code.fd
+          test -f ios/Runner/qemu/edk2-arm-vars.fd
+
+      - name: Assemble Ubuntu.utm VM bundle
+        run: |
+          mkdir -p ios/Runner/Ubuntu.utm/Data
+          cp vm/Ubuntu.utm/config.plist ios/Runner/Ubuntu.utm/config.plist
+          # Disk is split into 256MB release assets (single-file upload
+          # exceeded the uploader's connection timeout); reassemble here.
+          : > ios/Runner/Ubuntu.utm/Data/ubuntu.qcow2
+          for part in 00 01 02 03 04 05; do
+            curl -fsSL "$DISK_ASSET_BASE/ubuntu.qcow2.part-$part" >> ios/Runner/Ubuntu.utm/Data/ubuntu.qcow2 || {
+              echo "::error::VM disk part missing: ubuntu.qcow2.part-$part"
+              exit 1
+            }
+          done
+          echo "$(cat vm/ubuntu.qcow2.sha256)  ios/Runner/Ubuntu.utm/Data/ubuntu.qcow2" | shasum -a 256 -c -
+          ls -lh ios/Runner/Ubuntu.utm/Data/ubuntu.qcow2
+
+      - name: Patch Xcode project (QEMUKit, frameworks, resources)
+        run: ruby ios/ci_patch.rb
 
       - name: Build iOS app (unsigned)
         run: |
@@ -83,6 +137,18 @@ jobs:
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qry TermuxUbuntu.ipa Payload
           ls -lh TermuxUbuntu.ipa
+
+      - name: Verify IPA contents
+        run: |
+          unzip -l TermuxUbuntu.ipa > /tmp/ipa-listing.txt
+          grep -q "Payload/Runner.app/Frameworks/qemu-aarch64-softmmu.framework/qemu-aarch64-softmmu" /tmp/ipa-listing.txt
+          grep -q "Payload/Runner.app/Frameworks/glib-2.0.0.framework/" /tmp/ipa-listing.txt
+          grep -q "Payload/Runner.app/qemu/edk2-aarch64-code.fd" /tmp/ipa-listing.txt
+          grep -q "Payload/Runner.app/qemu/edk2-arm-vars.fd" /tmp/ipa-listing.txt
+          grep -q "Payload/Runner.app/Ubuntu.utm/config.plist" /tmp/ipa-listing.txt
+          grep -q "Payload/Runner.app/Ubuntu.utm/Data/ubuntu.qcow2" /tmp/ipa-listing.txt
+          echo "IPA contents verified:"
+          grep -E "Ubuntu.utm|qemu-aarch64|edk2" /tmp/ipa-listing.txt
 
       - uses: actions/upload-artifact@v4
         with:
