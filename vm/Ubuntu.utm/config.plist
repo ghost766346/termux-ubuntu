@@ -12,7 +12,7 @@
 	<array>
 		<dict>
 			<key>Identifier</key>
-			<string>ubuntu-disk-0</string>
+			<string>7C9E6679-7425-40DE-944B-E07FC1F90AE7</string>
 			<key>ImageName</key>
 			<string>ubuntu.qcow2</string>
 			<key>ImageType</key>
