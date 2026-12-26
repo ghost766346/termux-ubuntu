@@ -1,9 +1,7 @@
 import Darwin
 import Foundation
 import QEMUKit
-
-@_silgen_name("atexit_b")
-private func atexit_b(_ handler: @escaping @convention(block) () -> Void) -> Int32
+import QEMUKitInternal
 
 /// Real Ubuntu 24.04 ARM64 VM controller: QEMU aarch64-softmmu from the
 /// UTM `ios-tci` sysroot (TCG threaded interpreter, no JIT, no private
@@ -251,7 +249,7 @@ private final class QemuLauncher: NSObject, QEMULauncher {
         pthread_attr_set_qos_class_np(&attr, QOS_CLASS_USER_INTERACTIVE, 0)
         var thread: pthread_t?
         let rc = pthread_create(&thread, &attr, { context in
-            let launcher = Unmanaged<QemuLauncher>.fromOpaque(context!).takeRetainedValue()
+            let launcher = Unmanaged<QemuLauncher>.fromOpaque(context).takeRetainedValue()
             launcher.runQemu()
             return nil
         }, retained.toOpaque())
@@ -281,9 +279,9 @@ private final class QemuLauncher: NSObject, QEMULauncher {
         let argvStrings = ["qemu-aarch64-softmmu"] + arguments
         let envStrings = ["TMPDIR=\(FileManager.default.temporaryDirectory.path)",
                           "XDG_RUNTIME_DIR=\(currentDirectoryURL.path)"]
-        var argv: [UnsafePointer<CChar>?] = argvStrings.map { strdup($0) }
+        var argv: [UnsafePointer<CChar>?] = argvStrings.map { strdup($0).map { UnsafePointer($0) } }
         argv.append(nil)
-        var envp: [UnsafePointer<CChar>?] = envStrings.map { strdup($0) }
+        var envp: [UnsafePointer<CChar>?] = envStrings.map { strdup($0).map { UnsafePointer($0) } }
         envp.append(nil)
         defer {
             argv.forEach { free(UnsafeMutablePointer(mutating: $0)) }
@@ -405,7 +403,7 @@ private final class PipeInterface: NSObject, QEMUInterface {
             }
         }
 
-        func write(_ data: Data) {
+        func writeData(_ data: Data) {
             writePipe.write(data)
         }
     }
