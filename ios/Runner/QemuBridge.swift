@@ -15,9 +15,9 @@ import Foundation
 ///   Flutter -> "write" method -> QEMU serial stdin;
 ///   QEMU serial stdout -> EventChannel -> xterm view.
 ///
-/// The QEMUKit calls below are the single integration point to wire
-/// against the pinned UTM/QEMUKit revision used by CI; everything else
-/// (channels, first-launch copy, lifecycle) is complete.
+/// The VM itself is UbuntuVMController (QEMUKit QMP + dlopen'ed
+/// qemu-aarch64-softmmu + FIFO pipe serial). This file is only the
+/// Flutter channel plumbing and the first-launch bundle copy.
 final class QemuBridge: NSObject, FlutterStreamHandler {
     private var eventSink: FlutterEventSink?
     private var vm: UbuntuVMController?
@@ -64,20 +64,18 @@ final class QemuBridge: NSObject, FlutterStreamHandler {
         return dest
     }
 
-    private func handle(_ call: FlutterMethodCall,
-                        result: @escaping FlutterResult) {
-        switch call.method {
-        case "start":
-            do {
-                let url = try documentsVMURL()
-                let controller = try UbuntuVMController(vmURL: url)
-                controller.onSerialData = { [weak self] data in
-                    DispatchQueue.main.async {
-                        self?.eventSink?(FlutterStandardTypedData(bytes: data))
-                    }
+    private func startVM(result: @escaping FlutterResult) {
+        do {
+            let url = try documentsVMURL()
+            let controller = try UbuntuVMController(vmURL: url)
+            controller.onSerialData = { [weak self] data in
+                DispatchQueue.main.async {
+                    self?.eventSink?(FlutterStandardTypedData(bytes: data))
                 }
-                vm = controller
-                controller.start { error in
+            }
+            vm = controller
+            controller.start { error in
+                DispatchQueue.main.async {
                     if let error = error {
                         result(FlutterError(code: "VM_START",
                                             message: error.localizedDescription,
@@ -86,10 +84,25 @@ final class QemuBridge: NSObject, FlutterStreamHandler {
                         result(nil)
                     }
                 }
-            } catch {
+            }
+        } catch {
+            DispatchQueue.main.async {
                 result(FlutterError(code: "VM_START",
                                     message: error.localizedDescription,
                                     details: nil))
+            }
+        }
+    }
+
+    private func handle(_ call: FlutterMethodCall,
+                        result: @escaping FlutterResult) {
+        switch call.method {
+        case "start":
+            // First launch copies the ~2.8 GB VM bundle to Documents;
+            // keep that off the main thread.
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self else { return }
+                self.startVM(result: result)
             }
         case "stop":
             vm?.stop()

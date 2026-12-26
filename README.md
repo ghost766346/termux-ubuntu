@@ -6,7 +6,11 @@ on iPhone. No jailbreak, VPS, subscription, ads, or tracking.
 
 - `lib/main.dart` — reconstructed original UI (themes, keyboard row,
   drawer), subscription/ads/tracking/Firebase/remote-backend removed
-- `ios/Runner/QemuBridge.swift` — Flutter ⇄ QEMU serial bridge contract
+- `ios/Runner/QemuBridge.swift` — Flutter ⇄ QEMU serial bridge
+- `ios/Runner/UbuntuVMController.swift` — dlopen'ed QEMU aarch64-softmmu
+  (UTM ios-tci sysroot) + QEMUKit QMP + FIFO pipe serial console
+- `ios/ci_patch.rb` — deterministic Xcode project patch applied in CI
+  after `flutter create` (QEMUKit SPM, framework embed, resources)
 - `.github/workflows/build-ipa.yml` — macOS CI: builds UTM `ios-tci`
   QEMU sysroot, Flutter app, packages unsigned IPA for Sideloadly
 - `vm/` — Ubuntu guest seed + prepare script (pre-baked disk ships as
