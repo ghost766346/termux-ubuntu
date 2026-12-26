@@ -53,17 +53,45 @@ end
 end
 
 # --- AppDelegate registration -------------------------------------------
+# Flutter >= 3.41 (UIScene template) registers plugins in
+# didInitializeImplicitFlutterEngine via
+# GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry);
+# older templates use register(with: self) in didFinishLaunching.
+# Try both anchors (plus looser fallbacks), each with the matching
+# registrar expression. Dump AppDelegate.swift on failure so the next
+# iteration is diagnosable from the CI log alone.
 app_delegate = File.join(ios_dir, 'Runner', 'AppDelegate.swift')
 src = File.read(app_delegate)
 unless src.include?('QemuBridge.register')
-  anchor = 'GeneratedPluginRegistrant.register(with: self)'
-  abort 'AppDelegate anchor not found' unless src.include?(anchor)
-  src = src.sub(anchor, <<~SWIFT.chomp)
-    #{anchor}
-        if let registrar = self.registrar(forPlugin: "QemuBridge") {
-          QemuBridge.register(with: registrar)
-        }
-  SWIFT
+  anchors = [
+    # [anchor regex, registrar expression]
+    [/GeneratedPluginRegistrant\.register\(with:\s*engineBridge\.pluginRegistry\)/,
+     'engineBridge.pluginRegistry.registrar(forPlugin: "QemuBridge")'],
+    [/GeneratedPluginRegistrant\.register\(with:\s*self\)/,
+     'self.registrar(forPlugin: "QemuBridge")'],
+    [/GeneratedPluginRegistrant\.register\(with:\s*([A-Za-z0-9_.]+)\)/,
+     nil], # generic: registrar off the captured registry expression
+  ]
+  patched = false
+  anchors.each do |regex, registrar_expr|
+    match = src.match(regex)
+    next unless match
+    registrar_expr ||= %(#{match[1]}.registrar(forPlugin: "QemuBridge"))
+    injection = <<~SWIFT.chomp
+      #{match[0]}
+          if let registrar = #{registrar_expr} {
+            QemuBridge.register(with: registrar)
+          }
+    SWIFT
+    src = src.sub(match[0], injection)
+    patched = true
+    break
+  end
+  unless patched
+    warn 'AppDelegate anchor not found; AppDelegate.swift follows:'
+    warn src
+    abort 'AppDelegate anchor not found'
+  end
   File.write(app_delegate, src)
 end
 
