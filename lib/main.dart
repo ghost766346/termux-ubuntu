@@ -80,6 +80,7 @@ class TerminalPage extends StatefulWidget {
 class _TerminalPageState extends State<TerminalPage> {
   final terminal = Terminal(maxLines: 10000);
   final controller = TerminalController();
+  final _termFocus = FocusNode();
   StreamSubscription<dynamic>? _serialSub;
   bool vmRunning = false;
   bool ctrlArmed = false;
@@ -123,14 +124,34 @@ class _TerminalPageState extends State<TerminalPage> {
     var bytes = utf8.encode(data);
     if (ctrlArmed && bytes.length == 1) {
       final c = bytes[0];
-      if (c >= 0x61 && c <= 0x7a) bytes = Uint8List.fromList([c - 0x60]);
       setState(() => ctrlArmed = false);
+      if (c == 0x76 || c == 0x56) {
+        _paste(); // CTRL+V pastes instead of sending ^V
+        return;
+      }
+      if (c >= 0x61 && c <= 0x7a) bytes = Uint8List.fromList([c - 0x60]);
+      if (c >= 0x41 && c <= 0x5a) bytes = Uint8List.fromList([c - 0x40]);
     }
     _method.invokeMethod('write', {'data': bytes});
   }
 
-  void _sendKey(String seq) => _method.invokeMethod(
-      'write', {'data': Uint8List.fromList(utf8.encode(seq))});
+  void _sendKey(String seq) {
+    _method.invokeMethod(
+        'write', {'data': Uint8List.fromList(utf8.encode(seq))});
+    // Extra-row taps can steal focus / drop the keyboard; restore it so
+    // the next typed key (e.g. after arming CTRL) reaches the terminal.
+    _termFocus.requestFocus();
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData('text/plain');
+    final text = data?.text;
+    if (text != null && text.isNotEmpty) {
+      _method.invokeMethod(
+          'write', {'data': Uint8List.fromList(utf8.encode(text))});
+    }
+    _termFocus.requestFocus();
+  }
 
   Future<void> _toggleVm() async {
     try {
@@ -149,6 +170,7 @@ class _TerminalPageState extends State<TerminalPage> {
   @override
   void dispose() {
     _serialSub?.cancel();
+    _termFocus.dispose();
     super.dispose();
   }
 
@@ -262,6 +284,7 @@ class _TerminalPageState extends State<TerminalPage> {
               theme: t.theme,
               textStyle: TerminalStyle(fontSize: fontSize),
               autofocus: true,
+              focusNode: _termFocus,
               // iOS soft keyboard sends no hardware delete event;
               // without this, backspace never reaches onOutput.
               deleteDetection: true,
@@ -277,8 +300,19 @@ class _TerminalPageState extends State<TerminalPage> {
                   _keyButton('⌫', () => _sendKey('\x7f')),
                   _keyButton('ESC', () => _sendKey('\x1b')),
                   _keyButton('TAB', () => _sendKey('\t')),
-                  _keyButton('CTRL', () => setState(() => ctrlArmed = !ctrlArmed),
-                      active: ctrlArmed),
+                  _keyButton('CTRL', () {
+                    setState(() => ctrlArmed = !ctrlArmed);
+                    _termFocus.requestFocus();
+                  }, active: ctrlArmed),
+                  _keyButton('^C', () => _sendKey('\x03')),
+                  _keyButton('^A', () => _sendKey('\x01')),
+                  _keyButton('^E', () => _sendKey('\x05')),
+                  _keyButton('^U', () => _sendKey('\x15')),
+                  _keyButton('^K', () => _sendKey('\x0b')),
+                  _keyButton('^L', () => _sendKey('\x0c')),
+                  _keyButton('^D', () => _sendKey('\x04')),
+                  _keyButton('^Z', () => _sendKey('\x1a')),
+                  _keyButton('PASTE', _paste),
                   _keyButton('ALT', () => _sendKey('\x1b')),
                   _keyButton('-', () => _sendKey('-')),
                   _keyButton('/', () => _sendKey('/')),
