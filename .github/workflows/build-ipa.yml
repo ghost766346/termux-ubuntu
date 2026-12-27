@@ -20,9 +20,15 @@ on:
   push:
     branches: [main]
 
+# Needed so the publish step can create/update the IPA release
+# with the built-in GITHUB_TOKEN.
+permissions:
+  contents: write
+
 env:
   DISK_RELEASE_TAG: vm-disk-v1
   DISK_ASSET_BASE: https://github.com/ghost766346/termux-ubuntu/releases/download/vm-disk-v1
+  IPA_RELEASE_TAG: ipa-v1.0
 
 jobs:
   build:
@@ -154,3 +160,28 @@ jobs:
         with:
           name: TermuxUbuntu-ipa
           path: TermuxUbuntu.ipa
+
+      # Release assets download from GitHub's CDN with no login,
+      # much faster than Actions artifacts. Upload from CI (fast
+      # network) instead of from a workstation.
+      - name: Publish IPA to GitHub Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -lh TermuxUbuntu.ipa
+          NOTES="Termux-style iPhone app running a real Ubuntu 24.04 ARM64 VM (UTM/QEMU TCG, no JIT, no jailbreak).
+
+          Install: download TermuxUbuntu.ipa, sign/install with Sideloadly + free Apple ID, Developer Mode on. Refresh every 7 days keeping the same bundle ID so the Ubuntu disk persists.
+          First launch copies the Ubuntu disk (~1.4 GB) to Documents; boot is slow (TCG interpreter), be patient.
+          Guest login: root / admin, password ubuntu — change it immediately (passwd).
+          After guest poweroff, force-quit and relaunch the app to boot again."
+          if gh release view "$IPA_RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$IPA_RELEASE_TAG" TermuxUbuntu.ipa --clobber
+          else
+            gh release create "$IPA_RELEASE_TAG" TermuxUbuntu.ipa \
+              --title "Termux Ubuntu IPA v1.0" \
+              --notes "$NOTES"
+          fi
+          gh release view "$IPA_RELEASE_TAG" --json tagName,assets \
+            --jq '{tag: .tagName, assets: [.assets[] | {name, size, url}]}'
