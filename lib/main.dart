@@ -288,6 +288,9 @@ class _TerminalPageState extends State<TerminalPage> {
               // iOS soft keyboard sends no hardware delete event;
               // without this, backspace never reaches onOutput.
               deleteDetection: true,
+              // visiblePassword disables iOS autocorrect/autocapitalize/
+              // smart punctuation that mangle shell commands.
+              keyboardType: TextInputType.visiblePassword,
               backgroundOpacity: 1,
             ),
           ),
