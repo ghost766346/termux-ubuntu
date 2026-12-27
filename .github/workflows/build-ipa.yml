@@ -1,7 +1,6 @@
 name: Build unsigned IPA (Sideloadly)
 
-# Builds the Flutter terminal UI + UTM/QEMU ios-tci (TCG interpreter,
-# no JIT, no private entitlements) and packages an unsigned IPA with
+# Builds the Flutter terminal UI + UTM/QEMU ios (TCG JIT via StikDebug + LocalDevVPN, legacy.js) and packages an unsigned IPA with
 # the QEMU frameworks embedded, QEMUKit linked, and the Ubuntu.utm VM
 # bundle (config.plist + pre-baked Ubuntu 24.04 ARM64 disk) inside.
 # Sign/install with Sideloadly + free Apple ID (7-day refresh, keep
@@ -26,14 +25,14 @@ permissions:
   contents: write
 
 env:
-  DISK_RELEASE_TAG: vm-disk-v1
-  DISK_ASSET_BASE: https://github.com/ghost766346/termux-ubuntu/releases/download/vm-disk-v1
-  IPA_RELEASE_TAG: ipa-v1.0
+  DISK_RELEASE_TAG: vm-disk-v2
+  DISK_ASSET_BASE: https://github.com/ghost766346/termux-ubuntu/releases/download/vm-disk-v2
+  IPA_RELEASE_TAG: ipa-v1.1-jit
 
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
 
@@ -61,21 +60,21 @@ jobs:
         id: cache-sysroot
         uses: actions/cache/restore@v4
         with:
-          path: utm/sysroot-ios-tci-arm64
-          key: ios-tci-arm64-utm-3d4b8d8c-v2
+          path: utm/sysroot-ios-arm64
+          key: ios-arm64-utm-3d4b8d8c-v1
 
-      - name: Build QEMU sysroot (ios-tci, TCG without JIT)
+      - name: Build QEMU sysroot (ios, TCG JIT)
         if: steps.cache-sysroot.outputs.cache-hit != 'true'
         run: |
           cd utm
-          scripts/build_dependencies.sh -p ios-tci -a arm64
+          scripts/build_dependencies.sh -p ios -a arm64
 
       - name: Save QEMU sysroot cache
         if: steps.cache-sysroot.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: utm/sysroot-ios-tci-arm64
-          key: ios-tci-arm64-utm-3d4b8d8c-v2
+          path: utm/sysroot-ios-arm64
+          key: ios-arm64-utm-3d4b8d8c-v1
 
       - uses: subosito/flutter-action@v2
         with:
@@ -97,7 +96,7 @@ jobs:
         run: |
           # Frameworks land in sysroot-*/Frameworks (not lib/).
           mkdir -p ios/Frameworks
-          cp -R utm/sysroot-ios-tci-arm64/Frameworks/*.framework ios/Frameworks/
+          cp -R utm/sysroot-ios-arm64/Frameworks/*.framework ios/Frameworks/
           # Keep only the aarch64 QEMU target; keep every dependency
           # framework (dyld resolves the full closure at dlopen).
           for fw in ios/Frameworks/qemu-*-softmmu.framework ios/Frameworks/qemu-img.framework; do
@@ -109,7 +108,7 @@ jobs:
           du -sh ios/Frameworks
           # QEMU data files (edk2 firmware etc.) as bundle folder `qemu`.
           rm -rf ios/Runner/qemu
-          cp -R utm/sysroot-ios-tci-arm64/share/qemu ios/Runner/qemu
+          cp -R utm/sysroot-ios-arm64/share/qemu ios/Runner/qemu
           test -f ios/Runner/qemu/edk2-aarch64-code.fd
           test -f ios/Runner/qemu/edk2-arm-vars.fd
 
@@ -120,7 +119,7 @@ jobs:
           # Disk is split into 256MB release assets (single-file upload
           # exceeded the uploader's connection timeout); reassemble here.
           : > ios/Runner/Ubuntu.utm/Data/ubuntu.qcow2
-          for part in 00 01 02 03 04 05; do
+          for part in 00 01 02 03 04; do
             curl -fsSL "$DISK_ASSET_BASE/ubuntu.qcow2.part-$part" >> ios/Runner/Ubuntu.utm/Data/ubuntu.qcow2 || {
               echo "::error::VM disk part missing: ubuntu.qcow2.part-$part"
               exit 1
@@ -158,7 +157,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TermuxUbuntu-ipa
+          name: TermuxUbuntu-ipa-jit
           path: TermuxUbuntu.ipa
 
       # Release assets download from GitHub's CDN with no login,
@@ -170,17 +169,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ls -lh TermuxUbuntu.ipa
-          NOTES="Termux-style iPhone app running a real Ubuntu 24.04 ARM64 VM (UTM/QEMU TCG, no JIT, no jailbreak).
+          NOTES="Termux-style iPhone app running a real Ubuntu 24.04 ARM64 VM (UTM/QEMU TCG JIT via StikDebug, no jailbreak).
 
           Install: download TermuxUbuntu.ipa, sign/install with Sideloadly + free Apple ID, Developer Mode on. Refresh every 7 days keeping the same bundle ID so the Ubuntu disk persists.
-          First launch copies the Ubuntu disk (~1.4 GB) to Documents; boot is slow (TCG interpreter), be patient.
+          First launch copies the Ubuntu disk (~1.4 GB) to Documents; JIT build: turn on LocalDevVPN, Enable JIT in StikDebug (assign legacy.js script), then tap Start. Without StikDebug the VM will not start; use ipa-v1.0 interpreter build instead.
           Guest login: root / admin, password ubuntu — change it immediately (passwd).
           After guest poweroff, force-quit and relaunch the app to boot again."
           if gh release view "$IPA_RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$IPA_RELEASE_TAG" TermuxUbuntu.ipa --clobber
           else
             gh release create "$IPA_RELEASE_TAG" TermuxUbuntu.ipa \
-              --title "Termux Ubuntu IPA v1.0" \
+              --title "Termux Ubuntu IPA v1.1 JIT" \
               --notes "$NOTES"
           fi
           gh release view "$IPA_RELEASE_TAG" --json tagName,assets \
