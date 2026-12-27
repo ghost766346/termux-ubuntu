@@ -102,8 +102,7 @@ class _TerminalPageState extends State<TerminalPage> {
       }
     });
     terminal.write('Ubuntu 24.04 ARM64 (QEMU, local VM)\r\n'
-        'Tap ▶ to boot. First boot installs tools and can take a while '
-        'under TCG emulation without JIT.\r\n');
+        'Enable JIT in StikDebug (legacy.js), then tap ▶ to boot.\r\n');
   }
 
   Future<void> _restore() async {
@@ -245,7 +244,8 @@ class _TerminalPageState extends State<TerminalPage> {
               leading: Icon(Icons.info_outline),
               title: Text('About this build'),
               subtitle: Text(
-                  'Real QEMU full-system emulation, TCG without JIT. '
+                  'Real QEMU full-system emulation with JIT via '
+                  'StikDebug (legacy.js). '
                   'No subscription, ads, tracking, or cloud backend. '
                   'Disk persists in the app container; keep the same '
                   'bundle ID when re-signing every 7 days.'),
@@ -262,6 +262,9 @@ class _TerminalPageState extends State<TerminalPage> {
               theme: t.theme,
               textStyle: TerminalStyle(fontSize: fontSize),
               autofocus: true,
+              // iOS soft keyboard sends no hardware delete event;
+              // without this, backspace never reaches onOutput.
+              deleteDetection: true,
               backgroundOpacity: 1,
             ),
           ),
@@ -271,6 +274,7 @@ class _TerminalPageState extends State<TerminalPage> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
+                  _keyButton('⌫', () => _sendKey('\x7f')),
                   _keyButton('ESC', () => _sendKey('\x1b')),
                   _keyButton('TAB', () => _sendKey('\t')),
                   _keyButton('CTRL', () => setState(() => ctrlArmed = !ctrlArmed),
