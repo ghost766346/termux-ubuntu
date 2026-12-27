@@ -84,8 +84,13 @@ final class UbuntuVMController: NSObject {
         }
     }
 
+    private func log(_ message: String) {
+        onSerialData?(Data("[diag] \(message)\r\n".utf8))
+    }
+
     private func startAsync() async throws {
         let fm = FileManager.default
+        log("start: VM bundle ready at \(vmURL.lastPathComponent)")
         guard fm.fileExists(atPath: diskURL.path) else {
             throw Self.error("Ubuntu disk missing at \(diskURL.path)")
         }
@@ -118,7 +123,9 @@ final class UbuntuVMController: NSObject {
             serialBaseURL: serialBase,
             onSerialData: { [weak self] data in self?.onSerialData?(data) })
         try interface.preparePipes()
+        interface.onLog = { [weak self] message in self?.log(message) }
         pipeInterface = interface
+        log("pipes created, launching QEMU")
 
         let arguments = Self.arguments(
             qemuShareURL: qemuShareURL,
@@ -128,16 +135,22 @@ final class UbuntuVMController: NSObject {
             qmpBaseURL: qmpBase,
             serialBaseURL: serialBase)
         let launcher = QemuLauncher(arguments: arguments, currentDirectoryURL: runDirURL)
+        launcher.onLog = { [weak self] message in self?.log(message) }
         self.launcher = launcher
 
         await qemuVM.setDelegate(self)
         Self.processLaunchedQemu = true
         try await qemuVM.start(launcher: launcher, interface: interface)
+        log("QMP connected")
         // argv contains -S (startup paused, as UTM does); release it
         // once QMP is connected so boot begins with serial attached.
-        if let monitor = await qemuVM.monitor {
-            try await monitor.continueBoot()
+        // A nil monitor here would leave the guest paused forever
+        // with no output, so fail loudly instead of silently.
+        guard let monitor = await qemuVM.monitor else {
+            throw Self.error("QMP monitor missing after start; guest left paused")
         }
+        try await monitor.continueBoot()
+        log("continueBoot sent, guest running")
     }
 
     /// True while a debugger (StikDebug) is attached: P_TRACED flag
@@ -224,6 +237,7 @@ extension UbuntuVMController: QEMUVirtualMachineDelegate {
 private final class QemuLauncher: NSObject, QEMULauncher {
     weak var launcherDelegate: QEMULauncherDelegate?
     var logging: QEMULogging?
+    var onLog: ((String) -> Void)?
 
     private let arguments: [String]
     private let currentDirectoryURL: URL
@@ -285,6 +299,7 @@ private final class QemuLauncher: NSObject, QEMULauncher {
             return
         }
         qemuThread = thread
+        onLog?("dlopen ok, QEMU thread started")
         completion(nil)
     }
 
@@ -313,6 +328,7 @@ private final class QemuLauncher: NSObject, QEMULauncher {
             envp.forEach { free(UnsafeMutablePointer(mutating: $0)) }
         }
         let ret = qemuInit!(Int32(argvStrings.count), &argv, &envp)
+        onLog?("qemu_init returned \(ret)")
         if ret == 0 {
             qemuMainLoop!()
             qemuCleanup!()
@@ -335,7 +351,10 @@ private final class PipeInterface: NSObject, QEMUInterface {
     private let onSerialData: (Data) -> Void
     private let ioQueue = DispatchQueue(label: "termux-ubuntu.pipe-interface")
     private var monitorPort: Port?
+    private var serialReadHandle: FileHandle?
     private var serialWriteHandle: FileHandle?
+    private var sawFirstSerialByte = false
+    var onLog: ((String) -> Void)?
 
     init(monitorBaseURL: URL, serialBaseURL: URL,
          onSerialData: @escaping (Data) -> Void) {
@@ -375,12 +394,23 @@ private final class PipeInterface: NSObject, QEMUInterface {
                 monitorPort = port
 
                 let serial = pipeURLs(serialBaseURL)
-                let serialRead = try FileHandle(forReadingFrom: serial.out)
+                // MUST retain serialReadHandle: a local FileHandle
+                // deallocates when this closure exits, closing the
+                // FIFO read end and silently discarding all guest
+                // serial output (the original silent-boot bug).
+                serialReadHandle = try FileHandle(forReadingFrom: serial.out)
                 serialWriteHandle = try FileHandle(forWritingTo: serial.in)
-                serialRead.readabilityHandler = { [weak self] handle in
+                serialReadHandle?.readabilityHandler = { [weak self] handle in
                     let data = handle.availableData
-                    if !data.isEmpty { self?.onSerialData(data) }
+                    if !data.isEmpty {
+                        if self?.sawFirstSerialByte == false {
+                            self?.sawFirstSerialByte = true
+                            self?.onLog?("first serial byte received")
+                        }
+                        self?.onSerialData(data)
+                    }
                 }
+                onLog?("pipes connected (QMP + serial)")
                 connectDelegate?.qemuInterface(self, didCreateMonitorPort: port)
             } catch {
                 connectDelegate?.qemuInterface(
@@ -401,6 +431,8 @@ private final class PipeInterface: NSObject, QEMUInterface {
                 try? FileManager.default.removeItem(at: pipeURLs(base).out)
             }
             monitorPort = nil
+            serialReadHandle?.readabilityHandler = nil
+            serialReadHandle = nil
             serialWriteHandle = nil
         }
     }

@@ -64,9 +64,18 @@ final class QemuBridge: NSObject, FlutterStreamHandler {
         return dest
     }
 
+    private func diag(_ message: String) {
+        DispatchQueue.main.async { [weak self] in
+            self?.eventSink?(FlutterStandardTypedData(
+                bytes: Data("[diag] \(message)\r\n".utf8)))
+        }
+    }
+
     private func startVM(result: @escaping FlutterResult) {
         do {
+            diag("preparing VM bundle (first launch copies ~1.3 GB disk)")
             let url = try documentsVMURL()
+            diag("VM bundle copy done")
             let controller = try UbuntuVMController(vmURL: url)
             controller.onSerialData = { [weak self] data in
                 DispatchQueue.main.async {
