@@ -4,8 +4,9 @@ import QEMUKit
 import QEMUKitInternal
 
 /// Real Ubuntu 24.04 ARM64 VM controller: QEMU aarch64-softmmu from the
-/// UTM `ios-tci` sysroot (TCG threaded interpreter, no JIT, no private
-/// entitlements), launched in-process exactly the way UTM SE does it:
+/// UTM `ios` sysroot (TCG with JIT, enabled per-launch by StikDebug +
+/// LocalDevVPN, legacy.js script on iOS 26/27 TXM devices), launched
+/// in-process exactly the way UTM does it:
 /// dlopen `qemu-aarch64-softmmu.framework`, dlsym
 /// `qemu_init`/`qemu_main_loop`/`qemu_cleanup`, run on a dedicated
 /// pthread (adapted from UTM's Apache-2.0 UTMProcess/UTMQemuSystem).
@@ -56,6 +57,19 @@ final class UbuntuVMController: NSObject {
                 "Ubuntu already ran in this app session. " +
                 "Force-quit and relaunch the app to boot again " +
                 "(QEMU on iOS can start only once per process)."))
+            return
+        }
+        // JIT build: QEMU has no interpreter fallback. Without a
+        // debugger attached (StikDebug), split-wx JIT cannot start;
+        // refuse cleanly instead of burning the once-per-process
+        // QEMU launch. P_TRACED (not CS_DEBUGGED, which stays set
+        // after detach) is the live-attach signal QEMU itself checks.
+        guard Self.isDebuggerAttached() else {
+            completion(Self.error(
+                "JIT not enabled. Turn on LocalDevVPN, open StikDebug, " +
+                "Enable JIT for Termux Ubuntu (script: legacy.js), " +
+                "then tap Start. The interpreter build (ipa-v1.0) " +
+                "works without StikDebug."))
             return
         }
         started = true
@@ -126,6 +140,17 @@ final class UbuntuVMController: NSObject {
         }
     }
 
+    /// True while a debugger (StikDebug) is attached: P_TRACED flag
+    /// from sysctl KERN_PROC_PID, same check QEMU's split-wx path uses.
+    static func isDebuggerAttached() -> Bool {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        let rc = sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0)
+        guard rc == 0 else { return false }
+        return (info.kp_proc.p_flag & 0x0000_0800) != 0 // P_TRACED
+    }
+
     /// Headless serial-only argv, mirroring UTM's generated arguments
     /// for aarch64 virt + UEFI + virtio disk + slirp, with SPICE
     /// replaced by pipe chardevs. Guest console is ttyAMA0 (PL011).
@@ -144,7 +169,7 @@ final class UbuntuVMController: NSObject {
             "-cpu", "cortex-a72",
             "-smp", "cpus=2,sockets=1,cores=2,threads=1",
             "-machine", "virt,virtualization=on,gic-version=3",
-            "-accel", "tcg,tb-size=384",
+            "-accel", "tcg,tb-size=256,split-wx=on",
             "-m", "1536",
             "-drive", "if=pflash,format=raw,unit=0,file.filename=\(efiCodeURL.path),file.locking=off,readonly=on",
             "-drive", "if=pflash,unit=1,file.filename=\(efiVarsURL.path),file.locking=off",
