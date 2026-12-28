@@ -50,7 +50,7 @@ final class UbuntuVMController: NSObject {
             .appendingPathComponent("tu-vm", isDirectory: true)
     }
 
-    func start(completion: @escaping (Error?) -> Void) {
+    func start(cpus: Int = 2, completion: @escaping (Error?) -> Void) {
         guard !started else { completion(nil); return }
         guard !Self.processLaunchedQemu else {
             completion(Self.error(
@@ -75,7 +75,7 @@ final class UbuntuVMController: NSObject {
         started = true
         Task {
             do {
-                try await startAsync()
+                try await startAsync(cpus: cpus)
                 completion(nil)
             } catch {
                 started = false
@@ -88,7 +88,7 @@ final class UbuntuVMController: NSObject {
         onSerialData?(Data("[diag] \(message)\r\n".utf8))
     }
 
-    private func startAsync() async throws {
+    private func startAsync(cpus: Int) async throws {
         let fm = FileManager.default
         log("start: VM bundle ready at \(vmURL.lastPathComponent)")
         guard fm.fileExists(atPath: diskURL.path) else {
@@ -133,7 +133,7 @@ final class UbuntuVMController: NSObject {
             efiVarsURL: efiVarsURL,
             diskURL: diskURL,
             qmpBaseURL: qmpBase,
-            serialBaseURL: serialBase)
+            serialBaseURL: serialBase, cpus: cpus)
         let launcher = QemuLauncher(arguments: arguments, currentDirectoryURL: runDirURL)
         launcher.onLog = { [weak self] message in self?.log(message) }
         self.launcher = launcher
@@ -168,7 +168,7 @@ final class UbuntuVMController: NSObject {
     /// for aarch64 virt + UEFI + virtio disk + slirp, with SPICE
     /// replaced by pipe chardevs. Guest console is ttyAMA0 (PL011).
     static func arguments(qemuShareURL: URL, efiCodeURL: URL, efiVarsURL: URL,
-                          diskURL: URL, qmpBaseURL: URL, serialBaseURL: URL) -> [String] {
+                          diskURL: URL, qmpBaseURL: URL, serialBaseURL: URL, cpus: Int = 2) -> [String] {
         [
             "-L", qemuShareURL.path,
             "-S",
@@ -180,7 +180,7 @@ final class UbuntuVMController: NSObject {
             "-chardev", "pipe,id=term0,path=\(serialBaseURL.path)",
             "-serial", "chardev:term0",
             "-cpu", "cortex-a72",
-            "-smp", "cpus=2,sockets=1,cores=2,threads=1",
+            "-smp", "cpus=\(cpus),sockets=1,cores=\(cpus),threads=1",
             "-machine", "virt,virtualization=on,gic-version=3",
             "-accel", "tcg,tb-size=256,split-wx=on",
             "-m", "1536",
@@ -189,7 +189,7 @@ final class UbuntuVMController: NSObject {
             "-device", "virtio-blk-pci,drive=drive0,bootindex=0",
             "-drive", "if=none,media=disk,id=drive0,format=qcow2,file.filename=\(diskURL.path),discard=unmap,detect-zeroes=unmap",
             "-device", "virtio-net-pci,mac=52:54:00:12:34:56,netdev=net0",
-            "-netdev", "user,id=net0,hostfwd=tcp::2222-:22",
+            "-netdev", "user,id=net0,hostfwd=tcp::2222-:22,hostfwd=tcp::8080-:8080,hostfwd=tcp::8000-:8000,hostfwd=tcp::3000-:3000,hostfwd=tcp::5000-:5000",
             "-device", "virtio-rng-pci",
             "-device", "virtio-balloon-pci",
             "-name", "ubuntu",

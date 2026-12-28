@@ -71,7 +71,7 @@ final class QemuBridge: NSObject, FlutterStreamHandler {
         }
     }
 
-    private func startVM(result: @escaping FlutterResult) {
+    private func startVM(cpus: Int, result: @escaping FlutterResult) {
         do {
             diag("preparing VM bundle (first launch copies ~1.3 GB disk)")
             let url = try documentsVMURL()
@@ -83,7 +83,7 @@ final class QemuBridge: NSObject, FlutterStreamHandler {
                 }
             }
             vm = controller
-            controller.start { error in
+            controller.start(cpus: cpus) { error in
                 DispatchQueue.main.async {
                     if let error = error {
                         result(FlutterError(code: "VM_START",
@@ -109,9 +109,10 @@ final class QemuBridge: NSObject, FlutterStreamHandler {
         case "start":
             // First launch copies the ~2.8 GB VM bundle to Documents;
             // keep that off the main thread.
+            let cpus = (call.arguments as? [String: Any])?["cpus"] as? Int ?? 2
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let self else { return }
-                self.startVM(result: result)
+                self.startVM(cpus: cpus == 1 ? 1 : 2, result: result)
             }
         case "stop":
             vm?.stop()

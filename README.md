@@ -18,6 +18,19 @@ on iPhone. No jailbreak, VPS, subscription, ads, or tracking.
 - `docs/` — binary analysis, iOS research, UTM audit, VM boot test,
   integration notes
 
+## v1.2 features
+- File import/export phone <-> Ubuntu `~/Downloads` (SFTP via guest SSH
+  on localhost:2222; Ubuntu must be booted and SSH up)
+- Safari ports: guest 8080/8000/3000/5000 forwarded to iPhone localhost
+  (open http://localhost:8080 in Safari while a server runs in Ubuntu)
+- Shortcut command bar, copy terminal text/selection, OLED theme
+- Cooling mode (1 vCPU, next boot), auto-login toggle
+- Disk backup/restore via share sheet / file picker, and a stopped-VM
+  disk-copy snapshot (one snapshot, inside app container)
+- Sessions via tmux shortcut. No desktop/GUI. Shared folder (virtio-9p)
+  not included: unproven in the iOS QEMU sysroot and a bad argv would
+  break boot; import/export covers file transfer.
+
 Guest login: `root` / `admin`, password `ubuntu` — change immediately.
 Free-Apple-ID signing expires every 7 days; re-sign with the same
 bundle ID to keep the persistent Ubuntu disk.
