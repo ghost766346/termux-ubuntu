@@ -27,7 +27,7 @@ permissions:
 env:
   DISK_RELEASE_TAG: vm-disk-v2
   DISK_ASSET_BASE: https://github.com/ghost766346/termux-ubuntu/releases/download/vm-disk-v2
-  IPA_RELEASE_TAG: ipa-v1.1-jit
+  IPA_RELEASE_TAG: ipa-v1.2-jit
 
 jobs:
   build:
@@ -179,7 +179,7 @@ jobs:
             gh release upload "$IPA_RELEASE_TAG" TermuxUbuntu.ipa --clobber
           else
             gh release create "$IPA_RELEASE_TAG" TermuxUbuntu.ipa \
-              --title "Termux Ubuntu IPA v1.1 JIT" \
+              --title "Termux Ubuntu IPA v1.2 JIT" \
               --notes "$NOTES"
           fi
           gh release view "$IPA_RELEASE_TAG" --json tagName,assets \
